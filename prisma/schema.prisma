@@ -1,0 +1,324 @@
+// Prisma schema — khaosat.natif.vn
+// Đơn vị tiền tệ: BIGINT (VNĐ nguyên), không dùng float
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ====== ENUMS ======
+
+enum UserRole {
+  ORG_USER
+  FUND_STAFF
+  FUND_ADMIN
+}
+
+enum OrgType {
+  STARTUP
+  SCI_TECH
+  HIGH_TECH
+  SCI_ORG
+  OTHER
+}
+
+enum FieldRefType {
+  VSIC
+  TT24
+}
+
+enum SubmissionStatus {
+  DRAFT
+  SUBMITTED
+  UNDER_REVIEW
+  NEED_MORE_INFO
+  ACCEPTED
+  REJECTED
+}
+
+enum NeedType {
+  RATE
+  VOUCHER
+  TASK
+  ACTIVITY
+}
+
+enum LoanStatus {
+  HAS_CONTRACT
+  PLAN_2027
+}
+
+enum VoucherRole {
+  SUPPLIER
+  USER
+}
+
+enum YesNo {
+  YES
+  NO
+}
+
+enum TaskType {
+  APPLY_TRANSFER
+  RENEW_TECH
+  IP_DEV
+  PRODUCTIVITY
+  STARTUP_SUPPORT
+}
+
+enum ActivityScope {
+  INTERNATIONAL
+  NATIONAL
+  REGIONAL
+  PROVINCIAL
+}
+
+// ====== USERS ======
+
+model User {
+  id             BigInt    @id @default(autoincrement())
+  email          String    @unique @db.VarChar
+  passwordHash   String    @map("password_hash")
+  role           UserRole  @default(ORG_USER)
+  emailVerified  Boolean   @default(false) @map("email_verified")
+  isActive       Boolean   @default(true) @map("is_active")
+
+  // Email verification
+  emailVerifyToken      String?   @unique @map("email_verify_token") @db.VarChar(64)
+  emailVerifyExpiresAt  DateTime? @map("email_verify_expires_at") @db.Timestamptz
+
+  // Password reset
+  passwordResetToken      String?   @unique @map("password_reset_token") @db.VarChar(64)
+  passwordResetExpiresAt  DateTime? @map("password_reset_expires_at") @db.Timestamptz
+
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  organizations  Organization[]
+  auditLogs      AuditLog[]
+
+  @@map("users")
+}
+
+// ====== ORGANIZATIONS ======
+
+model Organization {
+  id               BigInt        @id @default(autoincrement())
+  ownerUserId      BigInt?       @map("owner_user_id")
+  taxCode          String        @unique @map("tax_code") @db.VarChar(14)
+  orgName          String        @map("org_name")
+  provinceCode     String        @map("province_code") @db.VarChar(8)
+  addressDetail    String?       @map("address_detail")
+  orgType          OrgType       @map("org_type")
+  orgTypeOther     String?       @map("org_type_other")
+  sciTechCertCode  String?       @map("sci_tech_cert_code")
+  mainFieldRef     FieldRefType? @map("main_field_ref")
+  mainFieldCode    String?       @map("main_field_code") @db.VarChar(16)
+  mainFieldLabel   String?       @map("main_field_label")
+  contactName      String        @map("contact_name")
+  contactPosition  String?       @map("contact_position")
+  contactPhone     String        @map("contact_phone") @db.VarChar(10)
+  contactEmail     String        @map("contact_email") @db.VarChar
+  legalDocPath     String?       @map("legal_doc_path")
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+
+  owner            User?         @relation(fields: [ownerUserId], references: [id], onDelete: SetNull)
+  submissions      Submission[]
+
+  @@map("organizations")
+}
+
+// ====== SUBMISSIONS ======
+
+model Submission {
+  id                 BigInt            @id @default(autoincrement())
+  organizationId     BigInt            @map("organization_id")
+  surveyYear         Int               @default(2027) @map("survey_year")
+  trackingCode       String?           @unique @map("tracking_code") @db.VarChar(40)
+  needs              NeedType[]
+  status             SubmissionStatus  @default(DRAFT)
+  commitmentChecked  Boolean           @default(false) @map("commitment_checked")
+  signedPdfPath      String?           @map("signed_pdf_path")
+  submittedAt        DateTime?         @map("submitted_at") @db.Timestamptz
+  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization       Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  rateSupports       RateSupport[]
+  voucherProducts    VoucherProduct[]
+  innovationTasks    InnovationTask[]
+  innovationActivities InnovationActivity[]
+  feedback           SubmissionFeedback?
+
+  @@unique([organizationId, surveyYear])
+  @@index([status])
+  @@index([surveyYear])
+  @@map("submissions")
+}
+
+// ====== NHÁNH 2.1: HỖ TRỢ LÃI SUẤT ======
+
+model RateSupport {
+  id                   BigInt     @id @default(autoincrement())
+  submissionId         BigInt     @map("submission_id")
+  tag                  String     @default("ND268_D20_RATE") @db.VarChar(32)
+  loanStatus           LoanStatus @map("loan_status")
+  contractNumber       String?    @map("contract_number")
+  contractDate         DateTime?  @map("contract_date") @db.Date
+  bankCommitment       YesNo?     @map("bank_commitment")
+  bankName             String     @map("bank_name")
+  bankNameOther        String?    @map("bank_name_other")
+  bankBranch           String     @map("bank_branch")
+  projectName          String     @map("project_name")
+  loanPurpose          String[]   @map("loan_purpose")
+  loanPurposeNote      String?    @map("loan_purpose_note")
+  loanTotal            BigInt     @map("loan_total")
+  loanInnovationPart   BigInt     @map("loan_innovation_part")
+  loanInterestRate     Decimal    @map("loan_interest_rate") @db.Decimal(5, 2)
+  loanTermMonths       Int        @map("loan_term_months")
+  loanSupportEstimate  BigInt     @default(0) @map("loan_support_estimate")
+  loanFirstDisbursementDate String?   @map("loan_first_disbursement_date")
+  loanOutstandingPrincipal  BigInt?   @map("loan_outstanding_principal")
+  loanExpectedSignDate      String?   @map("loan_expected_sign_date")
+  createdAt            DateTime   @default(now()) @map("created_at") @db.Timestamptz
+
+  submission           Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@index([tag])
+  @@map("rate_support")
+}
+
+// ====== NHÁNH 2.2: VOUCHER ======
+
+model VoucherProduct {
+  id                      BigInt      @id @default(autoincrement())
+  submissionId            BigInt      @map("submission_id")
+  tag                     String      @default("ND268_D23_VOUCHER") @db.VarChar(32)
+  voucherRole             VoucherRole @map("voucher_role")
+  productIndex            Int         @default(1) @map("product_index")
+  productName             String?     @map("product_name")
+  techPriorityGroup       String[]    @map("tech_priority_group")
+  productHasLegal         YesNo?      @map("product_has_legal")
+  productLegalFiles       String[]    @map("product_legal_files")
+  productHasCommercialPlan YesNo?     @map("product_has_commercial_plan")
+  productInnovationDesc   String?     @map("product_innovation_desc")
+  productCatalogueFile    String?     @map("product_catalogue_file")
+  productEligible         Boolean     @default(false) @map("product_eligible")
+  listedPrice             BigInt?     @map("listed_price")
+  voucherDiscount         BigInt?     @map("voucher_discount")
+  voucherQuantity         Int?        @map("voucher_quantity")
+  supplierCommitment      Boolean     @default(false) @map("supplier_commitment")
+  marketStartDate         String?     @map("market_start_date")
+  voucherDuration         String?     @map("voucher_duration")
+  createdAt               DateTime    @default(now()) @map("created_at") @db.Timestamptz
+
+  submission              Submission  @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@unique([submissionId, productIndex])
+  @@index([tag])
+  @@map("voucher_product")
+}
+
+// ====== NHÁNH 2.3: NHIỆM VỤ ĐMST ======
+
+model InnovationTask {
+  id               BigInt    @id @default(autoincrement())
+  submissionId     BigInt    @map("submission_id")
+  taskType         TaskType  @map("task_type")
+  tag              String    @db.VarChar(32)
+  taskName         String    @map("task_name")
+  taskSummary      String    @map("task_summary")
+  taskOutputs      String[]  @map("task_outputs")
+  taskOutputsDetail String?  @map("task_outputs_detail")
+  taskImpact       String    @map("task_impact")
+  taskTotalCost    BigInt    @map("task_total_cost")
+  taskSelfFund     BigInt    @map("task_self_fund")
+  taskFundRequest  BigInt    @map("task_fund_request")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  submission       Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@index([tag])
+  @@map("innovation_task")
+}
+
+// ====== NHÁNH 2.4: HOẠT ĐỘNG ĐMST & KNST ======
+
+model InnovationActivity {
+  id                    BigInt         @id @default(autoincrement())
+  submissionId          BigInt         @map("submission_id")
+  tag                   String         @db.VarChar(32)
+  activityName          String         @map("activity_name")
+  activityScope         ActivityScope? @map("activity_scope")
+  activityBeneficiaries String[]       @map("activity_beneficiaries")
+  activityDesc          String?        @map("activity_desc")
+  kpiOrgsSupported      Int            @default(0) @map("kpi_orgs_supported")
+  kpiParticipants       Int            @default(0) @map("kpi_participants")
+  kpiTechConnected      Int            @default(0) @map("kpi_tech_connected")
+  kpiEcosystemImpact    String?        @map("kpi_ecosystem_impact")
+  activityTotalCost     BigInt         @map("activity_total_cost")
+  activitySelfFund      BigInt         @map("activity_self_fund")
+  activityFundRequest   BigInt         @map("activity_fund_request")
+  createdAt             DateTime       @default(now()) @map("created_at") @db.Timestamptz
+
+  submission            Submission     @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@index([tag])
+  @@map("innovation_activity")
+}
+
+// ====== PHẦN C: KIẾN NGHỊ ======
+
+model SubmissionFeedback {
+  submissionId          BigInt   @id @map("submission_id")
+  feedbackDifficulties  String?  @map("feedback_difficulties")
+  feedbackDifficultyTags String[] @map("feedback_difficulty_tags")
+  feedbackProposals     String?  @map("feedback_proposals")
+
+  submission            Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@map("submission_feedback")
+}
+
+// ====== DANH MỤC ======
+
+model Catalog {
+  id         BigInt   @id @default(autoincrement())
+  type       String   @db.VarChar(24)
+  code       String   @db.VarChar(32)
+  label      String
+  parentCode String?  @map("parent_code") @db.VarChar(32)
+  sortOrder  Int      @default(0) @map("sort_order")
+  meta       Json?
+  isActive   Boolean  @default(true) @map("is_active")
+
+  @@unique([type, code])
+  @@map("catalog")
+}
+
+// ====== AUDIT LOG ======
+
+model AuditLog {
+  id          BigInt    @id @default(autoincrement())
+  actorUserId BigInt?   @map("actor_user_id")
+  actorRole   UserRole? @map("actor_role")
+  action      String    @db.VarChar(48)
+  entity      String?   @db.VarChar(48)
+  entityId    BigInt?   @map("entity_id")
+  detail      Json?
+  ipAddress   String?   @map("ip_address") @db.Inet
+  userAgent   String?   @map("user_agent")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  actor       User?     @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([actorUserId])
+  @@index([action])
+  @@index([createdAt])
+  @@map("audit_log")
+}

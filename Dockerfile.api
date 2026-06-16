@@ -1,0 +1,44 @@
+# Stage 1: Build
+FROM node:20-alpine AS builder
+WORKDIR /app
+
+# Install pnpm
+RUN npm install -g pnpm
+
+# Copy workspace
+COPY pnpm-workspace.yaml pnpm-lock.yaml ./
+COPY apps/api ./apps/api
+COPY packages/shared ./packages/shared
+
+# Install deps
+RUN pnpm install --frozen-lockfile
+
+# Generate Prisma client
+RUN pnpm --filter @khaosat/api exec prisma generate
+
+# Build
+RUN pnpm --filter @khaosat/api build
+
+# Stage 2: Runtime
+FROM node:20-alpine
+WORKDIR /app
+
+RUN npm install -g pnpm pm2
+
+# Copy built app from builder
+COPY --from=builder /app/apps/api/dist ./dist
+COPY --from=builder /app/apps/api/node_modules ./node_modules
+COPY --from=builder /app/node_modules ./root_node_modules
+
+# Copy Prisma files
+COPY --from=builder /app/prisma ./prisma
+COPY --from=builder /app/.env* ./
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+  CMD node -e "require('http').get('http://localhost:3001/api/health', (r) => {if(r.statusCode !== 200) throw new Error(r.statusCode)})"
+
+# Run migration & start
+CMD ["sh", "-c", "npx prisma migrate deploy && pm2-runtime start --name khaosat-api dist/main.js"]
+
+EXPOSE 3001

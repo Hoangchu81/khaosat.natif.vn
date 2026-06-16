@@ -1,0 +1,19 @@
+{
+  "name": "@khaosat/shared",
+  "version": "1.0.0",
+  "description": "Shared types, schemas, and constants",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "test": "vitest"
+  },
+  "dependencies": {
+    "zod": "^3.22.4"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "typescript": "^5.7.2",
+    "vitest": "^1.0.4"
+  }
+}

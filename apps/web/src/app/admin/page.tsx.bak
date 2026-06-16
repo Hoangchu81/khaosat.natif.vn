@@ -1,0 +1,216 @@
+'use client';
+
+import { useState, useEffect } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+
+export const dynamic = 'force-dynamic';
+
+const STATUSES = [
+  { code: 'DRAFT', label: 'Nháp' },
+  { code: 'SUBMITTED', label: 'Đã nộp' },
+  { code: 'UNDER_REVIEW', label: 'Đang xét duyệt' },
+  { code: 'ACCEPTED', label: 'Chấp thuận' },
+  { code: 'REJECTED', label: 'Từ chối' },
+];
+
+const NEEDS = [
+  { code: 'RATE', label: 'Hỗ trợ lãi suất' },
+  { code: 'VOUCHER', label: 'Voucher' },
+  { code: 'TASK', label: 'Nhiệm vụ ĐMST' },
+  { code: 'ACTIVITY', label: 'Hoạt động ĐMST' },
+];
+
+const PROVINCES = [
+  { code: 'HANOI', label: 'Hà Nội' },
+  { code: 'HCMC', label: 'TP.HCM' },
+  // ... (đầy đủ từ seed)
+];
+
+interface Submission {
+  id: string;
+  organization?: { taxCode: string; orgName: string; provinceCode: string };
+  status: string;
+  needs: string[];
+  trackingCode: string | null;
+  createdAt: string;
+}
+
+export default function AdminPage() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const [submissions, setSubmissions] = useState<Submission[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [total, setTotal] = useState(0);
+
+  // Filters
+  const [status, setStatus] = useState(searchParams.get('status') ?? '');
+  const [province, setProvince] = useState(searchParams.get('province') ?? '');
+  const [need, setNeed] = useState(searchParams.get('need') ?? '');
+  const [q, setQ] = useState(searchParams.get('q') ?? '');
+  const [limit] = useState(50);
+  const [offset, setOffset] = useState(parseInt(searchParams.get('offset') ?? '0', 10));
+
+  // Export
+  const [exporting, setExporting] = useState(false);
+  const [exportType, setExportType] = useState('ALL');
+
+  useEffect(() => {
+    loadSubmissions();
+  }, [status, province, need, q, offset]);
+
+  async function loadSubmissions() {
+    setLoading(true);
+    try {
+      const params = new URLSearchParams({
+        limit: limit.toString(),
+        offset: offset.toString(),
+      });
+      if (status) params.append('status', status);
+      if (province) params.append('province', province);
+      if (need) params.append('need', need);
+      if (q) params.append('q', q);
+
+      const res = await fetch(`http://localhost:3001/api/admin/submissions?${params}`, {
+        headers: { Authorization: `Bearer ${localStorage.getItem('accessToken')}` },
+      });
+      const data = await res.json();
+      setSubmissions(data.submissions ?? []);
+      setTotal(data.total ?? 0);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleExport() {
+    setExporting(true);
+    try {
+      const res = await fetch(`http://localhost:3001/api/admin/export?type=${exportType}`, {
+        headers: { Authorization: `Bearer ${localStorage.getItem('accessToken')}` },
+      });
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `khaosat-2027-${exportType}.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      console.error(e);
+      alert('Xuất Excel thất bại');
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  return (
+    <div className="min-h-screen bg-gray-50">
+      <div className="bg-blue-800 text-white py-4 px-6">
+        <div className="max-w-6xl mx-auto">
+          <h1 className="text-lg font-bold">Quản trị — Khảo sát NATIF 2027</h1>
+        </div>
+      </div>
+
+      <div className="max-w-6xl mx-auto px-4 py-8">
+        {/* Filters */}
+        <div className="bg-white border border-gray-200 rounded-xl p-4 mb-6 space-y-3">
+          <h2 className="text-sm font-bold text-gray-700">Lọc dữ liệu</h2>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <select value={status} onChange={(e) => { setStatus(e.target.value); setOffset(0); }} className="px-3 py-2 border border-gray-300 rounded text-sm">
+              <option value="">Tất cả trạng thái</option>
+              {STATUSES.map((s) => <option key={s.code} value={s.code}>{s.label}</option>)}
+            </select>
+            <select value={province} onChange={(e) => { setProvince(e.target.value); setOffset(0); }} className="px-3 py-2 border border-gray-300 rounded text-sm">
+              <option value="">Tất cả tỉnh</option>
+              {PROVINCES.map((p) => <option key={p.code} value={p.code}>{p.label}</option>)}
+            </select>
+            <select value={need} onChange={(e) => { setNeed(e.target.value); setOffset(0); }} className="px-3 py-2 border border-gray-300 rounded text-sm">
+              <option value="">Tất cả nhu cầu</option>
+              {NEEDS.map((n) => <option key={n.code} value={n.code}>{n.label}</option>)}
+            </select>
+            <input type="text" placeholder="Tìm (MST/tên DN)" value={q} onChange={(e) => { setQ(e.target.value); setOffset(0); }} className="px-3 py-2 border border-gray-300 rounded text-sm" />
+          </div>
+        </div>
+
+        {/* Export */}
+        <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 mb-6 flex items-center gap-3">
+          <select value={exportType} onChange={(e) => setExportType(e.target.value)} className="px-3 py-2 border border-blue-300 rounded text-sm bg-white">
+            <option value="ALL">Tất cả (ALL)</option>
+            <option value="RATE">Hỗ trợ lãi suất</option>
+            <option value="VOUCHER">Voucher</option>
+            <option value="TASK">Nhiệm vụ ĐMST</option>
+            <option value="ACTIVITY">Hoạt động ĐMST</option>
+            <option value="BIEU_3_2">Biểu 3-2 (Nhiệm vụ)</option>
+            <option value="BIEU_2_1">Biểu 2-1 (KPI)</option>
+          </select>
+          <button onClick={handleExport} disabled={exporting} className="px-5 py-2 bg-blue-600 text-white rounded text-sm font-medium hover:bg-blue-700 disabled:opacity-50">
+            {exporting ? 'Đang xuất…' : '📥 Xuất Excel'}
+          </button>
+        </div>
+
+        {/* Table */}
+        <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
+          {loading ? (
+            <div className="p-8 text-center text-gray-500">Đang tải…</div>
+          ) : submissions.length === 0 ? (
+            <div className="p-8 text-center text-gray-500">Không có phiếu nào</div>
+          ) : (
+            <>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="bg-gray-100 border-b">
+                    <tr>
+                      <th className="px-4 py-3 text-left text-xs font-semibold text-gray-700">MST</th>
+                      <th className="px-4 py-3 text-left text-xs font-semibold text-gray-700">Tên DN</th>
+                      <th className="px-4 py-3 text-left text-xs font-semibold text-gray-700">Tỉnh</th>
+                      <th className="px-4 py-3 text-left text-xs font-semibold text-gray-700">Nhu cầu</th>
+                      <th className="px-4 py-3 text-left text-xs font-semibold text-gray-700">Trạng thái</th>
+                      <th className="px-4 py-3 text-left text-xs font-semibold text-gray-700">Mã tracking</th>
+                      <th className="px-4 py-3 text-center text-xs font-semibold text-gray-700">Hành động</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {submissions.map((sub) => (
+                      <tr key={sub.id} className="hover:bg-gray-50">
+                        <td className="px-4 py-3 font-mono text-xs">{sub.organization?.taxCode}</td>
+                        <td className="px-4 py-3 text-xs">{sub.organization?.orgName}</td>
+                        <td className="px-4 py-3 text-xs">{sub.organization?.provinceCode}</td>
+                        <td className="px-4 py-3 text-xs">{sub.needs.join(', ')}</td>
+                        <td className="px-4 py-3 text-xs">
+                          <span className={`px-2 py-1 rounded-full text-xs font-medium ${sub.status === 'ACCEPTED' ? 'bg-green-100 text-green-700' : sub.status === 'REJECTED' ? 'bg-red-100 text-red-700' : 'bg-blue-100 text-blue-700'}`}>
+                            {STATUSES.find((s) => s.code === sub.status)?.label}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-xs font-mono">{sub.trackingCode}</td>
+                        <td className="px-4 py-3 text-center">
+                          <button onClick={() => router.push(`/admin/submissions/${sub.id}`)} className="text-xs text-blue-600 hover:underline">
+                            Xem chi tiết
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Pagination */}
+              <div className="px-4 py-3 bg-gray-50 border-t flex items-center justify-between text-xs text-gray-600">
+                <span>Tổng {total} phiếu</span>
+                <div className="flex gap-2">
+                  <button onClick={() => setOffset(Math.max(0, offset - limit))} disabled={offset === 0} className="px-3 py-1 border rounded hover:bg-gray-100 disabled:opacity-50">
+                    ← Trước
+                  </button>
+                  <span className="px-3 py-1">{Math.floor(offset / limit) + 1} / {Math.ceil(total / limit)}</span>
+                  <button onClick={() => setOffset(offset + limit)} disabled={offset + limit >= total} className="px-3 py-1 border rounded hover:bg-gray-100 disabled:opacity-50">
+                    Tiếp →
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,18 @@
+# dependencies / build
+node_modules/
+dist/
+.next/
+coverage/
+
+# secrets — NEVER commit
+.env
+.env.*
+!.env.example
+ecosystem.config.js
+
+# macOS junk
+.DS_Store
+._*
+
+# logs
+*.log

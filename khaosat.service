@@ -1,0 +1,41 @@
+# Systemd service for khaosat
+# Place in /etc/systemd/system/khaosat.service
+# Enable: systemctl enable khaosat
+# Start: systemctl start khaosat
+# Status: systemctl status khaosat
+
+[Unit]
+Description=Khảo sát NATIF 2027 - API + Web
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=forking
+User=khaosat
+Group=khaosat
+WorkingDirectory=/var/www/khaosat
+
+# Environment
+Environment="NODE_ENV=production"
+EnvironmentFile=/etc/khaosat/.env
+
+# Start command via PM2
+ExecStart=/usr/local/bin/pm2 start ecosystem.config.js --env production
+ExecStop=/usr/local/bin/pm2 stop ecosystem.config.js
+ExecReload=/usr/local/bin/pm2 reload ecosystem.config.js
+
+# Restart policy
+Restart=always
+RestartSec=10
+StandardOutput=append:/var/log/khaosat/systemd.log
+StandardError=append:/var/log/khaosat/systemd.error.log
+
+# Security
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/www/khaosat/uploads /var/log/pm2 /var/log/khaosat
+
+[Install]
+WantedBy=multi-user.target
